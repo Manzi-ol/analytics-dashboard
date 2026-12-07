@@ -1,0 +1,60 @@
+name: Deploy static site to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable && (pnpm install --frozen-lockfile || pnpm install)
+          elif [ -f yarn.lock ]; then
+            corepack enable && (yarn install --frozen-lockfile || yarn install)
+          else
+            npm ci || npm install
+          fi
+      - name: Configure static export
+        run: |
+          rm -f next.config.js next.config.mjs next.config.ts
+          cat > next.config.mjs <<'CONFIG'
+          /** @type {import('next').NextConfig} */
+          const nextConfig = {
+            output: 'export',
+            basePath: '/analytics-dashboard',
+            trailingSlash: true,
+            images: { unoptimized: true },
+          };
+          export default nextConfig;
+          CONFIG
+      - name: Build
+        run: npx next build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
